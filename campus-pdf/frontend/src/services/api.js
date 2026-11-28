@@ -1,6 +1,9 @@
 import axios from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
+const rawApiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1').trim();
+const API_BASE_URL = rawApiUrl.replace(/\/+$/, '');
+
+let csrfTokenMemory = null;
 
 const getCookie = (name) => {
   const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
@@ -19,7 +22,7 @@ const api = axios.create({
 api.interceptors.request.use((config) => {
   const method = (config.method || 'get').toLowerCase();
   if (['post', 'put', 'patch', 'delete'].includes(method)) {
-    const csrfToken = getCookie('csrfToken');
+    const csrfToken = csrfTokenMemory || getCookie('csrfToken');
     if (csrfToken) {
       config.headers['X-CSRF-Token'] = csrfToken;
     }
@@ -36,7 +39,16 @@ const processQueue = (error) => {
 };
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const headerToken = response.headers?.['x-csrf-token'];
+    const bodyToken = response.data?.data?.csrfToken;
+    if (headerToken) {
+      csrfTokenMemory = headerToken;
+    } else if (bodyToken) {
+      csrfTokenMemory = bodyToken;
+    }
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config;
 

@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import { FileText, GraduationCap, BookOpen, Building2 } from 'lucide-react';
 import { getBackendOrigin } from '../services/api';
 
+const PAYMENTS_ENABLED = import.meta.env.VITE_PAYMENTS_ENABLED === 'true';
+
 const PDFCard = ({ pdf }) => {
   const thumbSrc = pdf.thumbnail
     ? pdf.thumbnail.startsWith('http')
@@ -66,7 +68,7 @@ const PDFCard = ({ pdf }) => {
               <span className="text-[11px] text-slate-400 ml-1">INR</span>
             </div>
             <Link to={`/pdfs/${pdf._id}`} className="btn-primary text-xs py-2 px-3.5">
-              View &amp; Buy
+              {PAYMENTS_ENABLED ? 'View & Buy' : 'View Details'}
             </Link>
           </div>
         </div>

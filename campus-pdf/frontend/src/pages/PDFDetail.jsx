@@ -16,6 +16,8 @@ import api, { getBackendOrigin } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 
+const PAYMENTS_ENABLED = import.meta.env.VITE_PAYMENTS_ENABLED === 'true';
+
 const PDFDetail = () => {
   const { id } = useParams();
   const { user } = useAuth();
@@ -67,6 +69,11 @@ const PDFDetail = () => {
   };
 
   const handleBuyNow = async () => {
+    if (!PAYMENTS_ENABLED) {
+      toast.error('Purchases are temporarily unavailable.');
+      return;
+    }
+
     if (!user) {
       toast('Please sign in to purchase this PDF');
       navigate('/login', { state: { from: { pathname: `/pdfs/${id}` } } });
@@ -282,7 +289,7 @@ const PDFDetail = () => {
                   {downloading ? 'Authorizing link...' : 'Download Full PDF'}
                 </button>
               </div>
-            ) : (
+            ) : PAYMENTS_ENABLED ? (
               <button
                 onClick={handleBuyNow}
                 disabled={buying}
@@ -290,11 +297,19 @@ const PDFDetail = () => {
               >
                 {buying ? 'Preparing Checkout...' : `Buy Now • ₹${pdf.price}`}
               </button>
+            ) : (
+              <div className="rounded-lg bg-slate-100 border border-slate-200 p-3 text-center text-xs text-slate-600">
+                Online purchases are temporarily paused while payment integration is being finalized.
+              </div>
             )}
 
             <div className="flex items-center justify-center gap-1.5 text-xs text-slate-500 pt-1">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              <span>Razorpay Verified • Private Signed Delivery</span>
+              <span>
+                {PAYMENTS_ENABLED
+                  ? 'Razorpay Verified • Private Signed Delivery'
+                  : 'Private Signed Delivery'}
+              </span>
             </div>
           </div>
         </div>
