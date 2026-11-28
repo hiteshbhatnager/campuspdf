@@ -14,6 +14,7 @@ const EditPDF = () => {
   const [courses, setCourses] = useState(DEFAULT_COURSES);
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [form, setForm] = useState(null);
+  const [pdfFile, setPdfFile] = useState(null);
   const [thumbFile, setThumbFile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -56,6 +57,7 @@ const EditPDF = () => {
     try {
       const fd = new FormData();
       Object.entries(form).forEach(([k, v]) => fd.append(k, String(v)));
+      if (pdfFile) fd.append('pdf', pdfFile);
       if (thumbFile) fd.append('thumbnail', thumbFile);
 
       await api.put(`/admin/pdfs/${id}`, fd, {
@@ -147,6 +149,18 @@ const EditPDF = () => {
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">Safe Preview Excerpt</label>
             <textarea rows={2} value={form.previewExcerpt} onChange={setField('previewExcerpt')} className="input-field" />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Replace PDF File (Optional)
+            </label>
+            <input
+              type="file"
+              accept=".pdf,application/pdf"
+              onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
+              className="input-field"
+            />
           </div>
 
           <div>
