@@ -85,8 +85,18 @@ const finalizePaidOrder = async ({ orderFilter, razorpayPaymentId }) => {
   }
 };
 
+const isPaymentsEnabled = () => process.env.PAYMENTS_ENABLED === 'true';
+
 const verifyPayment = async (req, res, next) => {
   try {
+    if (!isPaymentsEnabled()) {
+      return ApiResponse.error(
+        res,
+        'Payments are temporarily disabled while Razorpay integration is pending.',
+        503
+      );
+    }
+
     const { razorpayOrderId, razorpayPaymentId, razorpaySignature, dbOrderId } = req.body;
 
     // 1. Always verify HMAC signature on the server
@@ -142,6 +152,10 @@ const verifyPayment = async (req, res, next) => {
 
 const handleWebhook = async (req, res) => {
   try {
+    if (!isPaymentsEnabled()) {
+      return res.status(503).json({ received: false, message: 'Payments temporarily disabled' });
+    }
+
     const signature = req.headers['x-razorpay-signature'];
     const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
 

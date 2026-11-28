@@ -70,7 +70,10 @@ router.post(
 );
 router.put(
   '/pdfs/:id',
-  uploadMiddleware.fields([{ name: 'thumbnail', maxCount: 1 }]),
+  uploadMiddleware.fields([
+    { name: 'pdf', maxCount: 1 },
+    { name: 'thumbnail', maxCount: 1 },
+  ]),
   updatePDFValidators,
   validateRequest,
   updatePDF

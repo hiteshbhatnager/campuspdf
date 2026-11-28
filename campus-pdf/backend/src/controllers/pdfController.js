@@ -4,11 +4,13 @@ const Category = require('../models/Category');
 const { validateUploadedFiles } = require('../middleware/uploadMiddleware');
 const { inspectAndCreatePreview } = require('../services/pdfService');
 const {
-  uploadPrivateObject,
-  deletePrivateObject,
-  getSignedPreviewUrl,
-  getObjectStream,
-} = require('../services/s3Service');
+  uploadPrivatePDF,
+  uploadCoverImage,
+  fetchPrivatePDFStream,
+  deleteAsset,
+  createSignedStreamToken,
+  verifySignedStreamToken,
+} = require('../services/cloudinaryService');
 const ApiResponse = require('../utils/apiResponse');
 
 const ALLOWED_SORTS = {
@@ -133,8 +135,9 @@ const getPDF = async (req, res, next) => {
 };
 
 /**
- * Safe preview endpoint — returns only a watermarked single-page preview URL
- * or safe text excerpt, NEVER exposing the original private PDF storage key.
+ * Safe preview endpoint — returns a short-lived backend stream URL for the
+ * watermarked single-page preview PDF or safe excerpt, NEVER exposing the
+ * original private PDF storageKey or Cloudinary credentials.
  */
 const getPDFPreview = async (req, res, next) => {
   try {
@@ -144,9 +147,18 @@ const getPDFPreview = async (req, res, next) => {
     }
 
     let previewUrl = null;
+    let expiresIn = null;
     if (pdf.previewKey) {
-      const signed = await getSignedPreviewUrl(pdf.previewKey, 60);
-      previewUrl = signed.url;
+      const { expires, sig, expiresIn: ttl } = createSignedStreamToken({
+        scope: 'preview',
+        resourceId: pdf._id.toString(),
+        expiresInSec: 60,
+      });
+      const backendOrigin = (
+        process.env.BACKEND_URL || `${req.protocol}://${req.get('host')}`
+      ).replace(/\/+$/, '');
+      previewUrl = `${backendOrigin}/api/v1/pdfs/${pdf._id}/preview/file?expires=${expires}&sig=${sig}`;
+      expiresIn = ttl;
     }
 
     return ApiResponse.success(res, {
@@ -154,7 +166,7 @@ const getPDFPreview = async (req, res, next) => {
       pageCount: pdf.pageCount,
       previewExcerpt: pdf.previewExcerpt,
       previewUrl,
-      expiresIn: previewUrl ? 60 : null,
+      expiresIn,
       notice: 'Sample preview only. Purchase to unlock the complete unwatermarked PDF.',
     });
   } catch (error) {
@@ -162,17 +174,45 @@ const getPDFPreview = async (req, res, next) => {
   }
 };
 
-const streamPDFThumbnail = async (req, res, next) => {
+const streamPDFPreview = async (req, res, next) => {
   try {
-    const pdf = await PDF.findOne({ _id: req.params.id }).select('+thumbnailKey');
-    if (!pdf || !pdf.thumbnailKey || !pdf.thumbnailKey.startsWith('thumbnails/')) {
-      return ApiResponse.error(res, 'Thumbnail not found', 404);
+    const { expires, sig } = req.query;
+    const isValid = verifySignedStreamToken({
+      scope: 'preview',
+      resourceId: req.params.id,
+      expires,
+      sig,
+    });
+    if (!isValid) {
+      return ApiResponse.error(res, 'Preview link invalid or expired', 403);
     }
 
-    const s3Object = await getObjectStream(pdf.thumbnailKey);
-    res.setHeader('Content-Type', s3Object.ContentType || 'image/jpeg');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    s3Object.Body.pipe(res);
+    const pdf = await PDF.findOne({ _id: req.params.id, isPublished: true }).select('+previewKey');
+    if (!pdf || !pdf.previewKey) {
+      return ApiResponse.error(res, 'Preview not available', 404);
+    }
+
+    const { stream, contentLength } = await fetchPrivatePDFStream(pdf.previewKey, 60, false);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'inline; filename="preview.pdf"');
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (contentLength) res.setHeader('Content-Length', contentLength);
+
+    stream.on('error', next);
+    stream.pipe(res);
+  } catch (error) {
+    next(error);
+  }
+};
+
+const streamPDFThumbnail = async (req, res, next) => {
+  try {
+    const pdf = await PDF.findOne({ _id: req.params.id });
+    if (!pdf || !pdf.thumbnail || !pdf.thumbnail.startsWith('http')) {
+      return ApiResponse.error(res, 'Thumbnail not found', 404);
+    }
+    return res.redirect(pdf.thumbnail);
   } catch (error) {
     next(error);
   }
@@ -222,6 +262,10 @@ const adminGetPDF = async (req, res, next) => {
 };
 
 const uploadPDF = async (req, res, next) => {
+  let uploadedStorageKey = '';
+  let uploadedPreviewKey = '';
+  let uploadedThumbKey = '';
+
   try {
     if (!req.files?.pdf?.[0]) {
       return ApiResponse.error(res, 'PDF file is required', 400);
@@ -238,29 +282,17 @@ const uploadPDF = async (req, res, next) => {
       return ApiResponse.error(res, 'Uploaded file is corrupted or not a readable PDF', 400);
     }
 
-    const storageKey = await uploadPrivateObject(
-      pdfFile.buffer,
-      pdfFile.originalname,
-      'application/pdf',
-      'pdfs'
-    );
+    const mainUpload = await uploadPrivatePDF(pdfFile.buffer, 'campuspdf/pdfs');
+    uploadedStorageKey = mainUpload.publicId;
 
-    const previewKey = await uploadPrivateObject(
-      parsed.previewBuffer,
-      'preview.pdf',
-      'application/pdf',
-      'previews'
-    );
+    const previewUpload = await uploadPrivatePDF(parsed.previewBuffer, 'campuspdf/previews');
+    uploadedPreviewKey = previewUpload.publicId;
 
-    let thumbnailKey = '';
+    let thumbnailUrl = '';
     if (req.files.thumbnail?.[0]) {
-      const thumb = req.files.thumbnail[0];
-      thumbnailKey = await uploadPrivateObject(
-        thumb.buffer,
-        thumb.originalname,
-        thumb.mimetype,
-        'thumbnails'
-      );
+      const thumbUpload = await uploadCoverImage(req.files.thumbnail[0].buffer);
+      uploadedThumbKey = thumbUpload.publicId;
+      thumbnailUrl = thumbUpload.secureUrl;
     }
 
     const {
@@ -288,29 +320,31 @@ const uploadPDF = async (req, res, next) => {
       price: Number(price),
       pageCount: Number(pageCount) || parsed.pageCount,
       fileSizeBytes: pdfFile.size,
-      storageKey,
-      previewKey,
-      thumbnailKey,
+      storageKey: uploadedStorageKey,
+      previewKey: uploadedPreviewKey,
+      thumbnailKey: uploadedThumbKey,
+      thumbnail: thumbnailUrl,
       previewExcerpt: previewExcerpt || '',
       uploadedBy: req.user._id,
       isPublished: isPublished === 'true' || isPublished === true,
     });
 
-    if (thumbnailKey) {
-      pdf.thumbnail = `/api/v1/pdfs/${pdf._id}/thumbnail`;
-      await pdf.save();
-    }
-
     const safePdf = await PDF.findById(pdf._id);
     return ApiResponse.success(res, { pdf: safePdf }, 'PDF uploaded securely', 201);
   } catch (error) {
+    // Roll back any Cloudinary uploads if DB save failed
+    await Promise.all([
+      uploadedStorageKey ? deleteAsset(uploadedStorageKey, 'raw', 'private') : Promise.resolve(),
+      uploadedPreviewKey ? deleteAsset(uploadedPreviewKey, 'raw', 'private') : Promise.resolve(),
+      uploadedThumbKey ? deleteAsset(uploadedThumbKey, 'image', 'upload') : Promise.resolve(),
+    ]);
     next(error);
   }
 };
 
 const updatePDF = async (req, res, next) => {
   try {
-    const pdf = await PDF.findById(req.params.id).select('+thumbnailKey');
+    const pdf = await PDF.findById(req.params.id).select('+storageKey +previewKey +thumbnailKey');
     if (!pdf) {
       return ApiResponse.error(res, 'PDF not found', 404);
     }
@@ -341,16 +375,44 @@ const updatePDF = async (req, res, next) => {
       pdf.isPublished = req.body.isPublished === 'true' || req.body.isPublished === true;
     }
 
+    // Replace PDF binary & regenerate watermarked preview if a new PDF was provided
+    if (req.files?.pdf?.[0]) {
+      const newPdfFile = req.files.pdf[0];
+      let parsed;
+      try {
+        parsed = await inspectAndCreatePreview(newPdfFile.buffer);
+      } catch {
+        return ApiResponse.error(res, 'Replacement file is corrupted or not a readable PDF', 400);
+      }
+
+      const [mainUpload, previewUpload] = await Promise.all([
+        uploadPrivatePDF(newPdfFile.buffer, 'campuspdf/pdfs'),
+        uploadPrivatePDF(parsed.previewBuffer, 'campuspdf/previews'),
+      ]);
+
+      const oldStorageKey = pdf.storageKey;
+      const oldPreviewKey = pdf.previewKey;
+
+      pdf.storageKey = mainUpload.publicId;
+      pdf.previewKey = previewUpload.publicId;
+      pdf.fileSizeBytes = newPdfFile.size;
+      if (req.body.pageCount === undefined) {
+        pdf.pageCount = parsed.pageCount;
+      }
+
+      await Promise.all([
+        oldStorageKey ? deleteAsset(oldStorageKey, 'raw', 'private') : Promise.resolve(),
+        oldPreviewKey ? deleteAsset(oldPreviewKey, 'raw', 'private') : Promise.resolve(),
+      ]);
+    }
+
     if (req.files?.thumbnail?.[0]) {
-      const thumb = req.files.thumbnail[0];
-      if (pdf.thumbnailKey) await deletePrivateObject(pdf.thumbnailKey);
-      pdf.thumbnailKey = await uploadPrivateObject(
-        thumb.buffer,
-        thumb.originalname,
-        thumb.mimetype,
-        'thumbnails'
-      );
-      pdf.thumbnail = `/api/v1/pdfs/${pdf._id}/thumbnail`;
+      const thumbUpload = await uploadCoverImage(req.files.thumbnail[0].buffer);
+      if (pdf.thumbnailKey) {
+        await deleteAsset(pdf.thumbnailKey, 'image', 'upload');
+      }
+      pdf.thumbnailKey = thumbUpload.publicId;
+      pdf.thumbnail = thumbUpload.secureUrl;
     }
 
     await pdf.save();
@@ -369,9 +431,9 @@ const deletePDF = async (req, res, next) => {
     }
 
     await Promise.all([
-      deletePrivateObject(pdf.storageKey),
-      deletePrivateObject(pdf.previewKey),
-      deletePrivateObject(pdf.thumbnailKey),
+      deleteAsset(pdf.storageKey, 'raw', 'private'),
+      deleteAsset(pdf.previewKey, 'raw', 'private'),
+      deleteAsset(pdf.thumbnailKey, 'image', 'upload'),
     ]);
 
     await PDF.findByIdAndDelete(req.params.id);
@@ -386,6 +448,7 @@ module.exports = {
   getFilterMetadata,
   getPDF,
   getPDFPreview,
+  streamPDFPreview,
   streamPDFThumbnail,
   adminListPDFs,
   adminGetPDF,

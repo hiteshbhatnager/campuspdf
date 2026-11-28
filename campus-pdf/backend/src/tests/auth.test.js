@@ -4,10 +4,9 @@ process.env.JWT_REFRESH_SECRET = 'test_refresh_secret_minimum_32_characters_long
 process.env.FRONTEND_URL = 'http://localhost:5173';
 process.env.RAZORPAY_KEY_SECRET = 'rzp_test_secret_12345';
 process.env.RAZORPAY_WEBHOOK_SECRET = 'rzp_webhook_secret_12345';
-process.env.AWS_ACCESS_KEY_ID = 'test_aws_key';
-process.env.AWS_SECRET_ACCESS_KEY = 'test_aws_secret';
-process.env.AWS_REGION = 'ap-south-1';
-process.env.AWS_BUCKET_NAME = 'campuspdf-private-test';
+process.env.CLOUDINARY_CLOUD_NAME = 'test_cloud';
+process.env.CLOUDINARY_API_KEY = 'test_api_key';
+process.env.CLOUDINARY_API_SECRET = 'test_api_secret';
 
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
@@ -175,5 +174,45 @@ describe('Authentication, Cookies, CSRF, and Authorization', () => {
       .set('Cookie', [`accessToken=${token}`]);
 
     expect(res.status).toBe(200);
+  });
+
+  test('CORS allows configured origin with exposed X-CSRF-Token header and rejects unknown origins', async () => {
+    const okRes = await request(app)
+      .get('/api/v1/auth/csrf')
+      .set('Origin', 'http://localhost:5173');
+
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+    expect(okRes.headers['access-control-allow-credentials']).toBe('true');
+    expect(okRes.headers['access-control-expose-headers']).toContain('X-CSRF-Token');
+    expect(okRes.headers['x-csrf-token']).toBeTruthy();
+
+    const blockedRes = await request(app)
+      .get('/api/v1/auth/csrf')
+      .set('Origin', 'https://untrusted.example.com');
+
+    expect(blockedRes.status).toBe(403);
+  });
+
+  test('Production auth cookies set SameSite=None and Secure for cross-origin Vercel/Render', async () => {
+    const prevEnv = process.env.NODE_ENV;
+    const prevSameSite = process.env.COOKIE_SAME_SITE;
+    process.env.NODE_ENV = 'production';
+    delete process.env.COOKIE_SAME_SITE;
+    User.findOne.mockReturnValue({ select: jest.fn().mockResolvedValue(makeUserDoc()) });
+
+    const res = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'aarav@college.edu', password: 'Password123' });
+
+    process.env.NODE_ENV = prevEnv;
+    if (prevSameSite !== undefined) process.env.COOKIE_SAME_SITE = prevSameSite;
+
+    expect(res.status).toBe(200);
+    const cookies = res.headers['set-cookie'] || [];
+    const accessCookie = cookies.find((c) => c.startsWith('accessToken='));
+    expect(accessCookie).toContain('HttpOnly');
+    expect(accessCookie).toContain('Secure');
+    expect(accessCookie).toContain('SameSite=None');
   });
 });

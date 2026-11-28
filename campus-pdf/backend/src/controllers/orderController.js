@@ -5,8 +5,18 @@ const PDF = require('../models/PDF');
 const { createRazorpayOrder } = require('../services/razorpayService');
 const ApiResponse = require('../utils/apiResponse');
 
+const isPaymentsEnabled = () => process.env.PAYMENTS_ENABLED === 'true';
+
 const createOrder = async (req, res, next) => {
   try {
+    if (!isPaymentsEnabled()) {
+      return ApiResponse.error(
+        res,
+        'Payments are temporarily disabled while Razorpay integration is pending.',
+        503
+      );
+    }
+
     const { pdfId } = req.body;
 
     const pdf = await PDF.findOne({ _id: pdfId, isPublished: true });

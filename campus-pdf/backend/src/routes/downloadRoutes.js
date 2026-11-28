@@ -1,18 +1,21 @@
 const express = require('express');
 const { param } = require('express-validator');
 const router = express.Router();
-const { downloadPDF } = require('../controllers/purchaseController');
+const { downloadPDF, streamPurchasedPDF } = require('../controllers/purchaseController');
 const { authenticate } = require('../middleware/auth');
 const { downloadLimiter } = require('../middleware/rateLimiter');
 const validateRequest = require('../middleware/validateRequest');
 
+const pdfIdParam = [param('pdfId').isMongoId().withMessage('Invalid PDF ID')];
+
+router.get('/:pdfId', authenticate, downloadLimiter, pdfIdParam, validateRequest, downloadPDF);
 router.get(
-  '/:pdfId',
+  '/:pdfId/file',
   authenticate,
   downloadLimiter,
-  [param('pdfId').isMongoId().withMessage('Invalid PDF ID')],
+  pdfIdParam,
   validateRequest,
-  downloadPDF
+  streamPurchasedPDF
 );
 
 module.exports = router;

@@ -26,9 +26,12 @@ const csrfProtection = (req, res, next) => {
     return next();
   }
 
-  const allowedOrigin = process.env.FRONTEND_URL || 'http://localhost:5173';
-  const origin = req.headers.origin;
-  if (origin && origin !== allowedOrigin) {
+  const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  const origin = req.headers.origin ? req.headers.origin.replace(/\/+$/, '') : '';
+  if (origin && !allowedOrigins.includes(origin)) {
     return ApiResponse.error(res, 'Forbidden: Invalid request origin', 403);
   }
 

@@ -23,13 +23,26 @@ app.use(
   })
 );
 
-// Explicit frontend origin CORS
+// Explicit frontend origin(s) CORS (supports comma-separated URLs for Vercel preview/prod + localhost)
+const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL || 'http://localhost:5173',
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const normalized = origin.replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalized)) {
+        return callback(null, true);
+      }
+      return callback(Object.assign(new Error('Not allowed by CORS'), { statusCode: 403 }));
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
+    exposedHeaders: ['X-CSRF-Token'],
   })
 );
 

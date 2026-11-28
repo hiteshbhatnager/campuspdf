@@ -36,16 +36,19 @@ const generateCsrfToken = () => crypto.randomBytes(32).toString('hex');
 
 const getCookieOptions = (overrides = {}) => {
   const isProduction = process.env.NODE_ENV === 'production';
+  const sameSite = isProduction ? process.env.COOKIE_SAME_SITE || 'none' : 'lax';
   return {
     httpOnly: true,
     secure: isProduction,
-    sameSite: isProduction ? 'strict' : 'lax',
+    sameSite,
     ...overrides,
   };
 };
 
 const setAuthCookies = (res, accessToken, refreshToken) => {
   const isProduction = process.env.NODE_ENV === 'production';
+  const sameSite = isProduction ? process.env.COOKIE_SAME_SITE || 'none' : 'lax';
+  const csrfToken = generateCsrfToken();
 
   res.cookie('accessToken', accessToken, getCookieOptions({ maxAge: ACCESS_TTL_MS }));
   res.cookie(
@@ -57,24 +60,27 @@ const setAuthCookies = (res, accessToken, refreshToken) => {
     })
   );
 
-  // Readable CSRF double-submit cookie (must not be httpOnly so Axios can echo it in X-CSRF-Token)
-  res.cookie('csrfToken', generateCsrfToken(), {
+  // Double-submit CSRF cookie + response header for cross-origin Vercel/Render SPAs
+  res.cookie('csrfToken', csrfToken, {
     httpOnly: false,
     secure: isProduction,
-    sameSite: isProduction ? 'strict' : 'lax',
+    sameSite,
     maxAge: REFRESH_TTL_MS,
     path: '/',
   });
+  res.setHeader('X-CSRF-Token', csrfToken);
+  return csrfToken;
 };
 
 const clearAuthCookies = (res) => {
   const isProduction = process.env.NODE_ENV === 'production';
+  const sameSite = isProduction ? process.env.COOKIE_SAME_SITE || 'none' : 'lax';
   res.clearCookie('accessToken', getCookieOptions());
   res.clearCookie('refreshToken', getCookieOptions({ path: '/api/v1/auth' }));
   res.clearCookie('csrfToken', {
     httpOnly: false,
     secure: isProduction,
-    sameSite: isProduction ? 'strict' : 'lax',
+    sameSite,
     path: '/',
   });
 };

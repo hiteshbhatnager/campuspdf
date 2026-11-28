@@ -12,14 +12,16 @@ const ApiResponse = require('../utils/apiResponse');
 
 const getCsrf = (req, res) => {
   const isProduction = process.env.NODE_ENV === 'production';
+  const sameSite = isProduction ? process.env.COOKIE_SAME_SITE || 'none' : 'lax';
   const token = req.cookies?.csrfToken || generateCsrfToken();
   res.cookie('csrfToken', token, {
     httpOnly: false,
     secure: isProduction,
-    sameSite: isProduction ? 'strict' : 'lax',
+    sameSite,
     maxAge: 7 * 24 * 60 * 60 * 1000,
     path: '/',
   });
+  res.setHeader('X-CSRF-Token', token);
   return ApiResponse.success(res, { csrfToken: token }, 'CSRF token ready');
 };
 
