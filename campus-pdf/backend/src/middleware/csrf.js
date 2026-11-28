@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const ApiResponse = require('../utils/apiResponse');
+const { getAllowedOrigins } = require('../config/cors');
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const CSRF_EXEMPT_PATHS = new Set([
@@ -26,10 +27,7 @@ const csrfProtection = (req, res, next) => {
     return next();
   }
 
-  const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
-    .split(',')
-    .map((o) => o.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
+  const allowedOrigins = getAllowedOrigins();
   const origin = req.headers.origin ? req.headers.origin.replace(/\/+$/, '') : '';
   if (origin && !allowedOrigins.includes(origin)) {
     return ApiResponse.error(res, 'Forbidden: Invalid request origin', 403);

@@ -1,7 +1,9 @@
 import axios from 'axios';
 
-const rawApiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1').trim();
-const API_BASE_URL = rawApiUrl.replace(/\/+$/, '');
+const rawApiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1')
+  .trim()
+  .replace(/\/+$/, '');
+const API_BASE_URL = rawApiUrl.endsWith('/api/v1') ? rawApiUrl : `${rawApiUrl}/api/v1`;
 
 let csrfTokenMemory = null;
 

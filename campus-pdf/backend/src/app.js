@@ -6,6 +6,7 @@ const cookieParser = require('cookie-parser');
 const morgan = require('morgan');
 
 const { handleWebhook } = require('./controllers/paymentController');
+const { corsOptions } = require('./config/cors');
 const mongoSanitize = require('./middleware/sanitize');
 const csrfProtection = require('./middleware/csrf');
 const errorHandler = require('./middleware/errorHandler');
@@ -16,33 +17,14 @@ const app = express();
 
 app.set('trust proxy', 1);
 
+// Handle CORS & OPTIONS preflight BEFORE security/rate-limit/auth middleware and routes
+app.use(cors(corsOptions));
+app.options('/{*splat}', cors(corsOptions));
+
 // Security headers
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
-  })
-);
-
-// Explicit frontend origin(s) CORS (supports comma-separated URLs for Vercel preview/prod + localhost)
-const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
-  .split(',')
-  .map((o) => o.trim().replace(/\/+$/, ''))
-  .filter(Boolean);
-
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin) return callback(null, true);
-      const normalized = origin.replace(/\/+$/, '');
-      if (allowedOrigins.includes(normalized)) {
-        return callback(null, true);
-      }
-      return callback(Object.assign(new Error('Not allowed by CORS'), { statusCode: 403 }));
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
-    exposedHeaders: ['X-CSRF-Token'],
   })
 );
 
