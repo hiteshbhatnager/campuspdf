@@ -216,19 +216,25 @@ describe('Authentication, Cookies, CSRF, and Authorization', () => {
     expect(accessCookie).toContain('SameSite=None');
   });
 
-  test('OPTIONS preflight allows exact Vercel origin with credentials, methods, and headers', async () => {
-    const vercelOrigin = 'https://campuspdf-gudb3wj9e-hitesh24.vercel.app';
-    const res = await request(app)
-      .options('/api/v1/auth/login')
-      .set('Origin', vercelOrigin)
-      .set('Access-Control-Request-Method', 'POST')
-      .set('Access-Control-Request-Headers', 'Content-Type, Authorization, X-CSRF-Token');
+  test('OPTIONS preflight allows production and preview Vercel origins with credentials, methods, and headers', async () => {
+    const origins = [
+      'https://campuspdf.vercel.app',
+      'https://campuspdf-hhjquz1l5-hitesh24.vercel.app',
+    ];
 
-    expect(res.status).toBe(204);
-    expect(res.headers['access-control-allow-origin']).toBe(vercelOrigin);
-    expect(res.headers['access-control-allow-credentials']).toBe('true');
-    expect(res.headers['access-control-allow-methods']).toContain('OPTIONS');
-    expect(res.headers['access-control-allow-headers']).toContain('Authorization');
-    expect(res.headers['access-control-allow-headers']).toContain('X-CSRF-Token');
+    for (const vercelOrigin of origins) {
+      const res = await request(app)
+        .options('/api/v1/auth/login')
+        .set('Origin', vercelOrigin)
+        .set('Access-Control-Request-Method', 'POST')
+        .set('Access-Control-Request-Headers', 'Content-Type, Authorization, X-CSRF-Token');
+
+      expect(res.status).toBe(204);
+      expect(res.headers['access-control-allow-origin']).toBe(vercelOrigin);
+      expect(res.headers['access-control-allow-credentials']).toBe('true');
+      expect(res.headers['access-control-allow-methods']).toContain('OPTIONS');
+      expect(res.headers['access-control-allow-headers']).toContain('Authorization');
+      expect(res.headers['access-control-allow-headers']).toContain('X-CSRF-Token');
+    }
   });
 });
