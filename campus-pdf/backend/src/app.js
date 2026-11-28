@@ -69,6 +69,13 @@ app.use('/api/', apiLimiter);
 app.use(csrfProtection);
 
 // Health check
+app.get('/', (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: 'CampusPDF API is running',
+  });
+});
+
 app.get('/health', (req, res) => {
   res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
 });
